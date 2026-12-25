@@ -1,70 +1,16 @@
-\# Boot Sequence \& System State
+# Boot sequence
 
+1. Reset loads MSP and the reset vector from sector 0. Startup initializes RAM and enters the loader.
+2. Initialize USART2 (PA2/PA3), the active-low PC13 button and the PA5 indicator.
+3. Release before 500,000 polling iterations to branch directly. Hold through the loop to enter update mode. The count is clock and build dependent.
+4. In update mode, light the LED, initialize the write pointer to 0x08020000, unlock flash, select x32 programming, flush caches and mask configurable interrupts.
+5. Process host commands. S synchronizes, E erases sector 5, D receives four little-endian bytes and Z ends the session. A acknowledges a command. An incomplete word returns N without advancing the pointer. An unknown command also returns N.
+6. After acknowledging Z, lock flash, switch off the LED, flush caches and enter the common handoff.
 
+## Application handoff
 
-\## 1. Boot Flow
+Read MSP from 0x08020000 and the reset vector from 0x08020004. Point VTOR at 0x08020000, load MSP and branch to the application's reset handler. Application startup copies initialized data to RAM, clears BSS and calls main.
 
-1\. \*\*Hardware Reset:\*\* Cortex-M4 loads initial SP and PC from Sector 0 (Bootloader).
+A software branch preserves peripheral and interrupt state. The update path masks interrupts and the current handoff does not restore them. The baseline application supplies only the initial stack and reset vectors. Interrupt-driven startup must account for both conditions.
 
-2\. \*\*Bootloader Execution:\*\* 
-
-&#x20;   \* Configures minimal clocks.
-
-&#x20;   \* Calculates CRC-32 (IEEE 802.3) of the Application Sector.
-
-&#x20;   \* Updates Vector Table Offset Register (VTOR) to `0x08008000`.
-
-&#x20;   \* De-initializes peripherals and jumps to Application reset handler.
-
-3\. \*\*Application C-Startup:\*\* Initializes `.data` and `.bss` segments, calls `main()`.
-
-4\. \*\*RTOS Handoff:\*\* Executes Initialization Sequence, calls `vTaskStartScheduler()`.
-
-
-
-\## 2. Startup \& Initialization Sequence
-
-1\. \*\*Clock \& Power:\*\* Read `RCC\_CSR` for reset reason, initialize 180 MHz clock.
-
-2\. \*\*BSP Init:\*\* Initialize GPIO, SPI, UART, DMA (Interrupts OFF).
-
-3\. \*\*Services Init:\*\* Init Configuration Manager (read Flash) and Diagnostics Manager.
-
-4\. \*\*RTOS Primitives:\*\* Create all FreeRTOS Queues, Mutexes, and Event Groups.
-
-5\. \*\*Task Creation:\*\* Instantiate System Manager, Health Monitor, Acquisition, Processing, Comm.
-
-6\. \*\*Start Scheduler:\*\* Enable NVIC lines, start FreeRTOS.
-
-
-
-\## 3. System State Machine (System Manager)
-
-| State | Description | Next State |
-
-|---|---|---|
-
-| \*\*BOOTING\*\* | Hardware handoff from Bootloader to Application. | INITIALIZING |
-
-| \*\*INITIALIZING\*\* | Drivers, services, and RTOS queues are being created. | SELF TEST |
-
-| \*\*SELF TEST\*\* | Sensor WHO\_AM\_I, Flash CRC, Comm loopback verification. | RUNNING or FAULT |
-
-| \*\*RUNNING\*\* | Normal DMA acquisition, processing, and protocol transmission. | WARNING or FAULT |
-
-| \*\*WARNING\*\* | Degraded operation (e.g., dropped packet). System continues running. | RUNNING or FAULT |
-
-| \*\*FAULT\*\* | Fatal error. Non-essential tasks suspended. | RECOVERY |
-
-| \*\*RECOVERY\*\* | Attempt forceful reset of locked peripherals. | INITIALIZING or HW Reset |
-
-
-
-\## 4. Error Recovery Strategy
-
-\* \*\*SPI Lockup:\*\* System Manager enters FAULT, toggles sensor HW reset pin, re-inits SPI via RCC, returns to RUNNING.
-
-\* \*\*UART Timeout:\*\* Drop packet, increment Comm Failure counter, apply exponential backoff.
-
-\* \*\*Task Starvation:\*\* Health monitor stops feeding IWDG. Hardware resets MCU. Next boot logs IWDG reset reason.
-
+CRC, signature validation, vector checks, peripheral teardown and scheduler startup were part of earlier design discussions. They are absent from this sequence. Acknowledging Z does not verify the image or confirm application execution.
