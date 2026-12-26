@@ -18,7 +18,7 @@ add_compile_definitions(STM32F446xx)
 # ==========================================
 # These create command-line arguments. 'ON' is the default if not specified.
 option(BUILD_BOOTLOADER "Build the bootloader" ON)
-option(BUILD_APP "Build the main application" ON)
+option(BUILD_APP "Build the main application" OFF)
 
 # 6. Conditionally include the subdirectories
 if(BUILD_BOOTLOADER)
