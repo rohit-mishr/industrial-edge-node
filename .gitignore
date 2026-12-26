@@ -1,2 +1,3 @@
 /build/
 /bootloader/Makefile
+app.bin
